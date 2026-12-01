@@ -10,7 +10,7 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class RankedPlan {
-    private int rankPosition;
+    private int rank;
     private TravelPlan plan;
     private ScoreBreakdown score;
 }

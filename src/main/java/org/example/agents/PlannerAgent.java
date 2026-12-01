@@ -15,15 +15,7 @@ import org.example.protocol.RankRequest;
 import org.example.protocol.RankResponse;
 import org.example.protocol.TravelOntology;
 
-/**
- * Checkpoint 1: the Planner is "Agent A" of the minimum demonstration.
- * <pre>
- *   PlannerAgent --REQUEST(RankRequest)--> RecommendationAgent --INFORM(RankResponse)--> PlannerAgent
- * </pre>
- * If an object of type {@link RankRequest} is passed as the first start-up argument, a OneShotBehaviour sends it;
- * a CyclicBehaviour receives and logs whatever comes back.
- * Checkpoint 2: join of candidate offers, relaxation, DF discovery, search tasks, negotiation, re-ranking.
- */
+// PlannerAgent --REQUEST(RankRequest)--> RecommendationAgent --INFORM(RankResponse)--> PlannerAgent
 @Log
 public class PlannerAgent extends Agent {
 
@@ -31,7 +23,7 @@ public class PlannerAgent extends Agent {
     protected void setup() {
         addBehaviour(new ReplyReceiver(this));
 
-        Object[] args = getArguments();
+        Object[] args = this.getArguments();
         if (args != null && args.length > 0 && args[0] instanceof RankRequest initial) {
             addBehaviour(new OneShotBehaviour(this) {
                 @Override
@@ -40,7 +32,7 @@ public class PlannerAgent extends Agent {
                 }
             });
         }
-        log.info(getLocalName() + " is ready");
+        log.info(getLocalName() + " is activated");
     }
 
     private void sendRankRequest(RankRequest payload) {
@@ -48,21 +40,18 @@ public class PlannerAgent extends Agent {
                 ACLMessage.REQUEST,
                 FIPANames.InteractionProtocol.FIPA_REQUEST,
                 TravelOntology.CONV_RANK_PLANS + "-" + payload.getRequest().getRequestId(),
-                payload,
-                new AID(TravelOntology.AGENT_RECOMMENDATION, AID.ISLOCALNAME));
+                payload, //JSON content
+                new AID(TravelOntology.AGENT_RECOMMENDATION, AID.ISLOCALNAME)); //Recommendation agent defined as receiver; hardcoded
         send(request);
         log.info(getLocalName() + ": sent REQUEST with " + payload.getPlans().size() + " plans to "
                 + TravelOntology.AGENT_RECOMMENDATION);
     }
 
-    /** CyclicBehaviour: receives answers of the RecommendationAgent. */
-    private class ReplyReceiver extends CyclicBehaviour {
+    private class ReplyReceiver extends CyclicBehaviour { // for messages from agents having data loaded from CSV
 
-        private final MessageTemplate template = MessageTemplate.MatchOntology(TravelOntology.NAME);
+        private final MessageTemplate template = MessageTemplate.MatchOntology(TravelOntology.NAME); // any type of mess of ontology
 
-        ReplyReceiver(Agent agent) {
-            super(agent);
-        }
+        ReplyReceiver(Agent agent) { super(agent); }
 
         @Override
         public void action() {
@@ -81,8 +70,7 @@ public class PlannerAgent extends Agent {
                     log.warning(getLocalName() + ": unreadable INFORM: " + e.getMessage());
                 }
             } else {
-                log.warning(getLocalName() + ": received " + performative + " from "
-                        + message.getSender().getLocalName() + ": " + message.getContent());
+                log.warning(getLocalName() + ": received " + performative + " from " + message.getSender().getLocalName() + ": " + message.getContent());
             }
         }
     }

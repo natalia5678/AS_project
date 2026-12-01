@@ -1,4 +1,11 @@
 package org.example.model;
 
-public class TravelPlan {
+import lombok.Builder;
+import lombok.Data;
+
+@Builder
+@Data
+public class TravelPlan { // TEMPORARY for compilation
+    private int nights;
+    private double listCost;
 }
