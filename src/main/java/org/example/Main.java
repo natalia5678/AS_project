@@ -15,11 +15,14 @@ import org.example.agents.UserAgent;
 import org.example.data.CsvDataLoader;
 import org.example.model.Accommodation;
 import org.example.model.TransportOption;
+import org.example.model.TravelPlan;
 import org.example.model.TravelRequest;
-import org.example.protocol.TravelOntology;
+import org.example.protocol.DfServiceHelper;
+import org.example.protocol.RankRequest;
 
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.logging.Handler;
 import java.util.logging.Level;
@@ -40,6 +43,9 @@ public class Main {
         int batchLimit = (args.length > 0) ? Integer.parseInt(args[0]) : 10;
         List<TravelRequest> batch = allRequests.subList(0, Math.min(batchLimit, allRequests.size()));
 
+        // input for the Planner -> Recommendation -> Negotiation exchange
+        RankRequest plannerInput = buildDemoRankRequest(batch, transports, accommodations);
+
         Runtime rt = Runtime.instance();
         Profile profile = new ProfileImpl();
         profile.setParameter(Profile.MAIN_HOST, "localhost");
@@ -47,23 +53,23 @@ public class Main {
         AgentContainer mainContainer = rt.createMainContainer(profile);
 
         try {
-            // Agenci Natalii
+            // Natalias agents
             mainContainer.createNewAgent(
-                    TravelOntology.AGENT_RECOMMENDATION,
+                    DfServiceHelper.AGENT_RECOMMENDATION,
                     RecommendationAgent.class.getName(),
                     null
             ).start();
 
             mainContainer.createNewAgent(
-                    TravelOntology.AGENT_NEGOTIATION,
+                    DfServiceHelper.AGENT_NEGOTIATION,
                     NegotiationAgent.class.getName(),
                     null
             ).start();
 
             mainContainer.createNewAgent(
-                    TravelOntology.AGENT_PLANNER,
+                    DfServiceHelper.AGENT_PLANNER,
                     PlannerAgent.class.getName(),
-                    null
+                    plannerInput == null ? null : new Object[]{plannerInput}
             ).start();
 
             // Twoi agenci dostawców
@@ -110,6 +116,52 @@ public class Main {
         } catch (StaleProxyException e) {
             log.severe("Failed to start JADE agents: " + e.getMessage());
         }
+    }
+
+    private static RankRequest buildDemoRankRequest(List<TravelRequest> batch, List<TransportOption> transports, List<Accommodation> accommodations) {
+        for (TravelRequest req : batch) {
+            List<TransportOption> ts = transports.stream()
+                    .filter(t -> t.getOriginCity().equalsIgnoreCase(req.getOrigin()) && t.getDestinationCity().equalsIgnoreCase(req.getDestination()))
+                    .limit(3)
+                    .toList();
+            List<Accommodation> as = accommodations.stream()
+                    .filter(a -> a.getCity().equalsIgnoreCase(req.getDestination()))
+                    .limit(3)
+                    .toList();
+            if (ts.isEmpty() || as.isEmpty()) {
+                continue;
+            }
+
+            List<TravelPlan> plans = new ArrayList<>();
+            int idx = 1;
+            for (TransportOption t : ts) {
+                for (Accommodation a : as) {
+                    double accCost = a.getNightlyPriceEur() * req.getNights();
+                    double totalCost = t.getPriceEur() + accCost;
+                    double prefScore = ((a.getRating() / 10.0) + (t.getComfortScore() / 5.0)) / 2.0;
+                    plans.add(TravelPlan.builder()
+                            .planId(req.getRequestId() + "-D" + idx++)
+                            .requestId(req.getRequestId())
+                            .origin(req.getOrigin())
+                            .destination(req.getDestination())
+                            .nights(req.getNights())
+                            .transport(t)
+                            .accommodation(a)
+                            .transportCostEur(t.getPriceEur())
+                            .accommodationCostEur(accCost)
+                            .listCost(totalCost)
+                            .negotiatedCost(totalCost)
+                            .durationMin(t.getDurationMin())
+                            .preferenceScore(prefScore)
+                            .negotiationEligible(req.isNegotiationEnabled() && a.isNegotiationEnabled())
+                            .build());
+                }
+            }
+            log.info("Main: demo RankRequest for planner built from " + req.getRequestId() + " with " + plans.size() + " plans");
+            return RankRequest.builder().request(req).plans(plans).build();
+        }
+        log.warning("Main: no request in batch has matching offers - planner will not start a ranking");
+        return null;
     }
 
     private static void configureLogging() {
