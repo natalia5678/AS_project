@@ -20,7 +20,6 @@ import org.example.protocol.OfferSearchQuery;
 import org.example.protocol.OfferSearchResponse;
 import org.example.protocol.RankRequest;
 import org.example.protocol.RankResponse;
-import org.example.protocol.TravelOntology;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -119,7 +118,7 @@ public class UserAgent extends Agent {
 
     private class MessageListener extends CyclicBehaviour {
 
-        private final MessageTemplate template = MessageTemplate.MatchOntology(TravelOntology.NAME);
+        private final MessageTemplate template = MessageTemplate.MatchOntology(DfServiceHelper.NAME);
 
         @Override
         public void action() {
@@ -131,7 +130,7 @@ public class UserAgent extends Agent {
 
             String convId = msg.getConversationId() != null ? msg.getConversationId() : "";
 
-            if (convId.startsWith(TravelOntology.CONV_RANK_PLANS)) {
+            if (convId.startsWith(DfServiceHelper.CONV_RANK_PLANS)) {
                 if (msg.getPerformative() == ACLMessage.INFORM) {
                     try {
                         RankResponse rankResp = JsonCodec.fromJson(msg.getContent(), RankResponse.class);
@@ -223,12 +222,12 @@ public class UserAgent extends Agent {
         send(Messages.create(
                 ACLMessage.REQUEST,
                 FIPANames.InteractionProtocol.FIPA_REQUEST,
-                TravelOntology.CONV_RANK_PLANS + "-" + req.getRequestId(),
+                DfServiceHelper.CONV_RANK_PLANS + "-" + req.getRequestId(),
                 rankRequest,
-                new AID(TravelOntology.AGENT_RECOMMENDATION, AID.ISLOCALNAME)
+                new AID(DfServiceHelper.AGENT_RECOMMENDATION, AID.ISLOCALNAME)
         ));
         log.info(getLocalName() + " [" + req.getRequestId() + "] sent " + plans.size()
-                + " candidate plans to " + TravelOntology.AGENT_RECOMMENDATION);
+                + " candidate plans to " + DfServiceHelper.AGENT_RECOMMENDATION);
     }
 
     private void shutdownPlatformCleanly() {
