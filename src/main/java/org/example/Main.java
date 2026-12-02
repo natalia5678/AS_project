@@ -43,7 +43,7 @@ public class Main {
         int batchLimit = (args.length > 0) ? Integer.parseInt(args[0]) : 10;
         List<TravelRequest> batch = allRequests.subList(0, Math.min(batchLimit, allRequests.size()));
 
-        // input for the Planner -> Recommendation exchange
+        // demo (one RankRequest only) input for the Planner -> Recommendation exchange
         RankRequest plannerInput = buildDemoRankRequest(batch, transports, accommodations);
 
         Runtime rt = Runtime.instance();
@@ -158,7 +158,7 @@ public class Main {
                 }
             }
             log.info("Main: demo RankRequest for planner built from " + req.getRequestId() + " with " + plans.size() + " plans");
-            return RankRequest.builder().request(req).plans(plans).build();
+            return RankRequest.builder().request(req).plans(plans).build(); // returns first RankRequest with non-empty as and ts
         }
         log.warning("Main: no request in batch has matching offers - planner will not start a ranking");
         return null;
