@@ -14,8 +14,8 @@ public class Messages {
         }
         message.setProtocol(protocol);
         message.setConversationId(conversationId);
-        message.setOntology(TravelOntology.NAME);
-        message.setLanguage(TravelOntology.LANGUAGE_JSON);
+        message.setOntology(DfServiceHelper.NAME);
+        message.setLanguage(DfServiceHelper.LANGUAGE_JSON);
         if (payload != null) message.setContent(JsonCodec.toJson(payload));
         return message;
     }
@@ -23,8 +23,8 @@ public class Messages {
     public ACLMessage reply(ACLMessage request, int performative, Object payload) {
         ACLMessage reply = request.createReply();
         reply.setPerformative(performative);
-        reply.setOntology(TravelOntology.NAME);
-        reply.setLanguage(TravelOntology.LANGUAGE_JSON);
+        reply.setOntology(DfServiceHelper.NAME);
+        reply.setLanguage(DfServiceHelper.LANGUAGE_JSON);
         if (payload != null) reply.setContent(JsonCodec.toJson(payload));
         return reply;
     }

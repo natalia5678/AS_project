@@ -4,7 +4,7 @@ import com.google.gson.JsonParseException;
 import jade.core.AID;
 import jade.core.Agent;
 import jade.core.behaviours.CyclicBehaviour;
-import jade.core.behaviours.OneShotBehaviour;
+import jade.core.behaviours.TickerBehaviour;
 import jade.domain.FIPANames;
 import jade.lang.acl.ACLMessage;
 import jade.lang.acl.MessageTemplate;
@@ -13,45 +13,76 @@ import org.example.protocol.JsonCodec;
 import org.example.protocol.Messages;
 import org.example.protocol.RankRequest;
 import org.example.protocol.RankResponse;
-import org.example.protocol.TravelOntology;
+import org.example.protocol.DfServiceHelper;
+import java.util.List;
 
 // PlannerAgent --REQUEST(RankRequest)--> RecommendationAgent --INFORM(RankResponse)--> PlannerAgent
 @Log
 public class PlannerAgent extends Agent {
 
+    private static final int MAX_DF_ATTEMPTS = 20;
+    private static final long DF_RETRY_MS = 250;
+
+    private RankRequest initialRequest;
+
     @Override
     protected void setup() {
+        DfServiceHelper.register(this, DfServiceHelper.SERVICE_PLANNER, getLocalName());
         addBehaviour(new ReplyReceiver(this));
 
-        Object[] args = this.getArguments();
+        Object[] args = getArguments();
         if (args != null && args.length > 0 && args[0] instanceof RankRequest initial) {
-            addBehaviour(new OneShotBehaviour(this) {
-                @Override
-                public void action() {
-                    sendRankRequest(initial);
-                }
-            });
+            this.initialRequest = initial;
+            addBehaviour(new DiscoverRecommendationAndRank(this, DF_RETRY_MS));
         }
         log.info(getLocalName() + " is activated");
     }
 
-    private void sendRankRequest(RankRequest payload) {
-        ACLMessage request = Messages.create(
-                ACLMessage.REQUEST,
-                FIPANames.InteractionProtocol.FIPA_REQUEST,
-                TravelOntology.CONV_RANK_PLANS + "-" + payload.getRequest().getRequestId(),
-                payload, //JSON content
-                new AID(TravelOntology.AGENT_RECOMMENDATION, AID.ISLOCALNAME)); //Recommendation agent defined as receiver; hardcoded
-        send(request);
-        log.info(getLocalName() + ": sent REQUEST with " + payload.getPlans().size() + " plans to "
-                + TravelOntology.AGENT_RECOMMENDATION);
+    @Override
+    protected void takeDown() {
+        DfServiceHelper.deregister(this);
     }
 
-    private class ReplyReceiver extends CyclicBehaviour { // for messages from agents having data loaded from CSV
+    private class DiscoverRecommendationAndRank extends TickerBehaviour {
+        private int attempts = 0;
 
-        private final MessageTemplate template = MessageTemplate.MatchOntology(TravelOntology.NAME); // any type of mess of ontology
+        DiscoverRecommendationAndRank(Agent a, long period) {
+            super(a, period);
+        }
 
-        ReplyReceiver(Agent agent) { super(agent); }
+        @Override
+        protected void onTick() {
+            attempts++;
+            List<AID> found = DfServiceHelper.findAgents(myAgent, DfServiceHelper.SERVICE_RECOMMENDATION);
+            if (!found.isEmpty()) {
+                log.info(getLocalName() + ": discovered " + found.size() + " recommendation agent(s) via DF");
+                sendRankRequest(initialRequest, found.get(0));
+                stop();
+            } else if (attempts >= MAX_DF_ATTEMPTS) {
+                log.severe(getLocalName() + ": no recommendation-service found in DF after " + attempts + " attempts");
+                stop();
+            }
+        }
+    }
+
+    private void sendRankRequest(RankRequest payload, AID recommendation) {
+        send(Messages.create(
+                ACLMessage.REQUEST,
+                FIPANames.InteractionProtocol.FIPA_REQUEST,
+                DfServiceHelper.CONV_RANK_PLANS + "-" + payload.getRequest().getRequestId(),
+                payload,
+                recommendation));
+        log.info(getLocalName() + ": sent REQUEST with " + payload.getPlans().size() + " plans to "
+                + recommendation.getLocalName());
+    }
+
+    private class ReplyReceiver extends CyclicBehaviour {
+
+        private final MessageTemplate template = MessageTemplate.MatchOntology(DfServiceHelper.NAME);
+
+        ReplyReceiver(Agent agent) {
+            super(agent);
+        }
 
         @Override
         public void action() {
@@ -70,7 +101,8 @@ public class PlannerAgent extends Agent {
                     log.warning(getLocalName() + ": unreadable INFORM: " + e.getMessage());
                 }
             } else {
-                log.warning(getLocalName() + ": received " + performative + " from " + message.getSender().getLocalName() + ": " + message.getContent());
+                log.warning(getLocalName() + ": received " + performative + " from "
+                        + message.getSender().getLocalName() + ": " + message.getContent());
             }
         }
     }
