@@ -53,7 +53,7 @@ public class Main {
         AgentContainer mainContainer = rt.createMainContainer(profile);
 
         try {
-            // Natalias agents
+            // Natalia's agents
             mainContainer.createNewAgent(
                     DfServiceHelper.AGENT_RECOMMENDATION,
                     RecommendationAgent.class.getName(),
@@ -121,11 +121,11 @@ public class Main {
     private static RankRequest buildDemoRankRequest(List<TravelRequest> batch, List<TransportOption> transports, List<Accommodation> accommodations) {
         for (TravelRequest req : batch) {
             List<TransportOption> ts = transports.stream()
-                    .filter(t -> t.getOriginCity().equalsIgnoreCase(req.getOrigin()) && t.getDestinationCity().equalsIgnoreCase(req.getDestination()))
+                    .filter(t -> t.getOriginCity().equals(req.getOrigin()) && t.getDestinationCity().equals(req.getDestination()))
                     .limit(3)
                     .toList();
             List<Accommodation> as = accommodations.stream()
-                    .filter(a -> a.getCity().equalsIgnoreCase(req.getDestination()))
+                    .filter(a -> a.getCity().equals(req.getDestination()))
                     .limit(3)
                     .toList();
             if (ts.isEmpty() || as.isEmpty()) {
@@ -140,7 +140,7 @@ public class Main {
                     double totalCost = t.getPriceEur() + accCost;
                     double prefScore = ((a.getRating() / 10.0) + (t.getComfortScore() / 5.0)) / 2.0;
                     plans.add(TravelPlan.builder()
-                            .planId(req.getRequestId() + "-D" + idx++)
+                            .planId(req.getRequestId() + "-P" + idx++)
                             .requestId(req.getRequestId())
                             .origin(req.getOrigin())
                             .destination(req.getDestination())
