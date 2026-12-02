@@ -13,7 +13,6 @@ import org.example.protocol.JsonCodec;
 import org.example.protocol.Messages;
 import org.example.protocol.OfferSearchQuery;
 import org.example.protocol.OfferSearchResponse;
-import org.example.protocol.TravelOntology;
 
 import java.util.List;
 
@@ -43,7 +42,7 @@ public class TransportAgent extends Agent {
     private class TransportQueryBehaviour extends CyclicBehaviour {
 
         private final MessageTemplate template = MessageTemplate.and(
-                MessageTemplate.MatchOntology(TravelOntology.NAME),
+                MessageTemplate.MatchOntology(DfServiceHelper.NAME),
                 MessageTemplate.or(
                         MessageTemplate.MatchPerformative(ACLMessage.REQUEST),
                         MessageTemplate.MatchPerformative(ACLMessage.CFP)
