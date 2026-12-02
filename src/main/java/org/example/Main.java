@@ -43,7 +43,7 @@ public class Main {
         int batchLimit = (args.length > 0) ? Integer.parseInt(args[0]) : 10;
         List<TravelRequest> batch = allRequests.subList(0, Math.min(batchLimit, allRequests.size()));
 
-        // input for the Planner -> Recommendation -> Negotiation exchange
+        // input for the Planner -> Recommendation exchange
         RankRequest plannerInput = buildDemoRankRequest(batch, transports, accommodations);
 
         Runtime rt = Runtime.instance();

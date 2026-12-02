@@ -17,6 +17,7 @@ import org.example.protocol.DfServiceHelper;
 import java.util.List;
 
 // PlannerAgent --REQUEST(RankRequest)--> RecommendationAgent --INFORM(RankResponse)--> PlannerAgent
+// Currently doesn't handle message exchange with UserAgent
 @Log
 public class PlannerAgent extends Agent {
 
