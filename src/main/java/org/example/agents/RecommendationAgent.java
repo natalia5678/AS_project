@@ -11,7 +11,8 @@ import org.example.protocol.JsonCodec;
 import org.example.protocol.Messages;
 import org.example.protocol.RankRequest;
 import org.example.protocol.RankResponse;
-import org.example.protocol.TravelOntology;
+import org.example.model.RankedPlan;
+import org.example.protocol.DfServiceHelper;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -22,14 +23,20 @@ public class RecommendationAgent extends Agent {
 
     @Override
     protected void setup() {
+        DfServiceHelper.register(this, DfServiceHelper.SERVICE_RECOMMENDATION, getLocalName());
         addBehaviour(new RankingRequestHandler(this));
         log.info(getLocalName() + " is activated");
+    }
+
+    @Override
+    protected void takeDown() {
+        DfServiceHelper.deregister(this);
     }
 
     private class RankingRequestHandler extends CyclicBehaviour { // called as long as agent exists
 
         private final MessageTemplate filteredMess = MessageTemplate.and(
-                MessageTemplate.MatchOntology(TravelOntology.NAME),
+                MessageTemplate.MatchOntology(DfServiceHelper.NAME),
                 MessageTemplate.MatchPerformative(ACLMessage.REQUEST)
         );
 
@@ -52,7 +59,7 @@ public class RecommendationAgent extends Agent {
         RankRequest payload;
         try {
             payload = JsonCodec.fromJson(request.getContent(), RankRequest.class);
-            if (payload.getRequest() == null) {
+            if (payload == null || payload.getRequest() == null) {
                 throw new JsonParseException("missing request");
             }
         } catch (JsonParseException e) {
