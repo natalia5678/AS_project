@@ -24,6 +24,7 @@ public class DfServiceHelper {
 
     public static final String CONV_SEARCH_TRANSPORT = "search-transport";
     public static final String CONV_SEARCH_ACCOMMODATION = "search-accommodation";
+    public static final String CONV_RANK_PLANS = "rank-plans";
 
     public static final String NAME = "travel-ontology";
     public static final String LANGUAGE_JSON = "JSON";
@@ -31,8 +32,6 @@ public class DfServiceHelper {
     public static final String AGENT_PLANNER = "planner";
     public static final String AGENT_RECOMMENDATION = "recommendation";
     public static final String AGENT_NEGOTIATION = "negotiation";
-
-    public static final String CONV_RANK_PLANS = "rank-plans";
 
     public void register(Agent agent, String serviceType, String serviceName) {
         DFAgentDescription dfd = new DFAgentDescription();
