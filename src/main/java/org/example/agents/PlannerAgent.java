@@ -33,7 +33,7 @@ public class PlannerAgent extends Agent {
         Object[] args = getArguments();
         if (args != null && args.length > 0 && args[0] instanceof RankRequest initial) {
             this.initialRequest = initial;
-            addBehaviour(new DiscoverRecommendationAndRank(this, DF_RETRY_MS));
+            addBehaviour(new FindRecommendationAndSendRankRequest(this, DF_RETRY_MS));
         }
         log.info(getLocalName() + " is activated");
     }
@@ -43,23 +43,23 @@ public class PlannerAgent extends Agent {
         DfServiceHelper.deregister(this);
     }
 
-    private class DiscoverRecommendationAndRank extends TickerBehaviour {
-        private int attempts = 0;
+    private class FindRecommendationAndSendRankRequest extends TickerBehaviour {
+        private int i = 0;
 
-        DiscoverRecommendationAndRank(Agent a, long period) {
+        FindRecommendationAndSendRankRequest(Agent a, long period) {
             super(a, period);
         }
 
         @Override
         protected void onTick() {
-            attempts++;
+            i++;
             List<AID> found = DfServiceHelper.findAgents(myAgent, DfServiceHelper.SERVICE_RECOMMENDATION);
             if (!found.isEmpty()) {
-                log.info(getLocalName() + ": discovered " + found.size() + " recommendation agent(s) via DF");
-                sendRankRequest(initialRequest, found.get(0));
+                log.info(getLocalName() + ": found " + found.size() + " recommendation agent(s) via DF");
+                sendRankRequest(initialRequest, found.getFirst());
                 stop();
-            } else if (attempts >= MAX_DF_ATTEMPTS) {
-                log.severe(getLocalName() + ": no recommendation-service found in DF after " + attempts + " attempts");
+            } else if (i >= MAX_DF_ATTEMPTS) {
+                log.severe(getLocalName() + ": no recommendation-service found in DF after " + i + " attempts");
                 stop();
             }
         }
@@ -72,8 +72,7 @@ public class PlannerAgent extends Agent {
                 DfServiceHelper.CONV_RANK_PLANS + "-" + payload.getRequest().getRequestId(),
                 payload,
                 recommendation));
-        log.info(getLocalName() + ": sent REQUEST with " + payload.getPlans().size() + " plans to "
-                + recommendation.getLocalName());
+        log.info(getLocalName() + ": sent REQUEST with " + payload.getPlans().size() + " plans to " + recommendation.getLocalName());
     }
 
     private class ReplyReceiver extends CyclicBehaviour {
@@ -95,8 +94,7 @@ public class PlannerAgent extends Agent {
             if (message.getPerformative() == ACLMessage.INFORM) {
                 try {
                     RankResponse response = JsonCodec.fromJson(message.getContent(), RankResponse.class);
-                    log.info(getLocalName() + ": received INFORM from " + message.getSender().getLocalName()
-                            + " - ranking of " + response.getRanking().size() + " plans for " + response.getRequestId());
+                    log.info(getLocalName() + ": received INFORM from " + message.getSender().getLocalName() + " - ranking of " + response.getRanking().size() + " plans for " + response.getRequestId());
                 } catch (JsonParseException e) {
                     log.warning(getLocalName() + ": unreadable INFORM: " + e.getMessage());
                 }

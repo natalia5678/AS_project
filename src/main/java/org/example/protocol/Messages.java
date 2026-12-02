@@ -29,8 +29,9 @@ public class Messages {
         return reply;
     }
 
+    // utilized generally if JSON is invalid or empty (NOT_UNDERSTAND/REFUSE perf)
     public ACLMessage replyWithReason(ACLMessage request, int performative, String reason) {
-        ACLMessage reply = reply(request, performative, null); // response without JSON payload
+        ACLMessage reply = reply(request, performative, null);
         reply.setContent(reason);
         return reply;
     }

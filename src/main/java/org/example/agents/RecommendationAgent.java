@@ -40,9 +40,7 @@ public class RecommendationAgent extends Agent {
                 MessageTemplate.MatchPerformative(ACLMessage.REQUEST)
         );
 
-        RankingRequestHandler(Agent agent) {
-            super(agent);
-        }
+        RankingRequestHandler(Agent agent) {super(agent);}
 
         @Override
         public void action() {
