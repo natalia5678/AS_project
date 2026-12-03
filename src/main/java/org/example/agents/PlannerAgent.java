@@ -4,38 +4,42 @@ import com.google.gson.JsonParseException;
 import jade.core.AID;
 import jade.core.Agent;
 import jade.core.behaviours.CyclicBehaviour;
-import jade.core.behaviours.TickerBehaviour;
 import jade.domain.FIPANames;
 import jade.lang.acl.ACLMessage;
 import jade.lang.acl.MessageTemplate;
 import lombok.extern.java.Log;
+import org.example.model.Accommodation;
+import org.example.model.TransportOption;
+import org.example.model.TravelPlan;
+import org.example.model.TravelRequest;
+import org.example.protocol.DfServiceHelper;
 import org.example.protocol.JsonCodec;
 import org.example.protocol.Messages;
+import org.example.protocol.OfferSearchQuery;
+import org.example.protocol.OfferSearchResponse;
 import org.example.protocol.RankRequest;
 import org.example.protocol.RankResponse;
-import org.example.protocol.DfServiceHelper;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
 import java.util.List;
 
-// PlannerAgent --REQUEST(RankRequest)--> RecommendationAgent --INFORM(RankResponse)--> PlannerAgent
-// Currently doesn't handle message exchange with UserAgent
 @Log
 public class PlannerAgent extends Agent {
 
-    private static final int MAX_DF_ATTEMPTS = 20;
-    private static final long DF_RETRY_MS = 250;
+    private final Deque<ACLMessage> pendingUserMessages = new ArrayDeque<>();
+    private ACLMessage activeUserMessage;
+    private TravelRequest activeRequest;
+    private int pendingSupplierReplies = 0;
 
-    private RankRequest initialRequest;
+    private final List<TransportOption> collectedTransports = new ArrayList<>();
+    private final List<Accommodation> collectedAccommodations = new ArrayList<>();
 
     @Override
     protected void setup() {
         DfServiceHelper.register(this, DfServiceHelper.SERVICE_PLANNER, getLocalName());
-        addBehaviour(new ReplyReceiver(this));
-
-        Object[] args = getArguments();
-        if (args != null && args.length > 0 && args[0] instanceof RankRequest initial) {
-            this.initialRequest = initial;
-            addBehaviour(new FindRecommendationAndSendRankRequest(this, DF_RETRY_MS));
-        }
+        addBehaviour(new PlannerOrchestratorBehaviour());
         log.info(getLocalName() + " is activated");
     }
 
@@ -44,65 +48,206 @@ public class PlannerAgent extends Agent {
         DfServiceHelper.deregister(this);
     }
 
-    private class FindRecommendationAndSendRankRequest extends TickerBehaviour {
-        private int i = 0;
-
-        FindRecommendationAndSendRankRequest(Agent a, long period) {
-            super(a, period);
-        }
-
-        @Override
-        protected void onTick() {
-            i++;
-            List<AID> found = DfServiceHelper.findAgents(myAgent, DfServiceHelper.SERVICE_RECOMMENDATION);
-            if (!found.isEmpty()) {
-                log.info(getLocalName() + ": found " + found.size() + " recommendation agent(s) via DF");
-                sendRankRequest(initialRequest, found.getFirst());
-                stop();
-            } else if (i >= MAX_DF_ATTEMPTS) {
-                log.severe(getLocalName() + ": no recommendation-service found in DF after " + i + " attempts");
-                stop();
-            }
-        }
-    }
-
-    private void sendRankRequest(RankRequest payload, AID recommendation) {
-        send(Messages.create(
-                ACLMessage.REQUEST,
-                FIPANames.InteractionProtocol.FIPA_REQUEST,
-                DfServiceHelper.CONV_RANK_PLANS + "-" + payload.getRequest().getRequestId(),
-                payload,
-                recommendation));
-        log.info(getLocalName() + ": sent REQUEST with " + payload.getPlans().size() + " plans to " + recommendation.getLocalName());
-    }
-
-    private class ReplyReceiver extends CyclicBehaviour {
+    private class PlannerOrchestratorBehaviour extends CyclicBehaviour {
 
         private final MessageTemplate template = MessageTemplate.MatchOntology(DfServiceHelper.NAME);
 
-        ReplyReceiver(Agent agent) {
-            super(agent);
-        }
-
         @Override
         public void action() {
-            ACLMessage message = myAgent.receive(template);
-            if (message == null) {
+            ACLMessage msg = myAgent.receive(template);
+            if (msg == null) {
                 block();
                 return;
             }
-            String performative = ACLMessage.getPerformative(message.getPerformative());
-            if (message.getPerformative() == ACLMessage.INFORM) {
-                try {
-                    RankResponse response = JsonCodec.fromJson(message.getContent(), RankResponse.class);
-                    log.info(getLocalName() + ": received INFORM from " + message.getSender().getLocalName() + " - ranking of " + response.getRanking().size() + " plans for " + response.getRequestId());
-                } catch (JsonParseException e) {
-                    log.warning(getLocalName() + ": unreadable INFORM: " + e.getMessage());
+
+            String convId = msg.getConversationId() != null ? msg.getConversationId() : "";
+
+            if (msg.getPerformative() == ACLMessage.REQUEST && convId.startsWith(UserAgent.CONV_PLAN_TRIP + "-")) {
+                pendingUserMessages.addLast(msg);
+                if (activeRequest == null) {
+                    startNextPlanningTask();
                 }
-            } else {
-                log.warning(getLocalName() + ": received " + performative + " from "
-                        + message.getSender().getLocalName() + ": " + message.getContent());
+                return;
+            }
+
+            if (activeRequest != null && convId.equals(DfServiceHelper.CONV_RANK_PLANS + "-" + activeRequest.getRequestId())) {
+                if (msg.getPerformative() == ACLMessage.INFORM) {
+                    try {
+                        RankResponse response = JsonCodec.fromJson(msg.getContent(), RankResponse.class);
+                        log.info(getLocalName() + " [" + response.getRequestId()
+                                + "] received ranking of " + response.getRanking().size()
+                                + " plans from " + msg.getSender().getLocalName()
+                                + " -> forwarding to " + activeUserMessage.getSender().getLocalName());
+                        send(Messages.reply(activeUserMessage, ACLMessage.INFORM, response));
+                    } catch (JsonParseException e) {
+                        send(Messages.replyWithReason(activeUserMessage, ACLMessage.FAILURE, "unreadable-rank-response"));
+                    }
+                } else {
+                    send(Messages.replyWithReason(activeUserMessage, msg.getPerformative(), msg.getContent()));
+                }
+                finishCurrentTask();
+                return;
+            }
+
+            if (activeRequest != null && convId.endsWith("-" + activeRequest.getRequestId())) {
+                pendingSupplierReplies--;
+                if (msg.getPerformative() == ACLMessage.INFORM) {
+                    try {
+                        OfferSearchResponse resp = JsonCodec.fromJson(msg.getContent(), OfferSearchResponse.class);
+                        if (resp.getTransportOptions() != null) {
+                            collectedTransports.addAll(resp.getTransportOptions());
+                        }
+                        if (resp.getAccommodations() != null) {
+                            collectedAccommodations.addAll(resp.getAccommodations());
+                        }
+                    } catch (JsonParseException e) {
+                        log.warning(getLocalName() + ": failed to parse supplier reply: " + e.getMessage());
+                    }
+                }
+
+                if (pendingSupplierReplies <= 0) {
+                    onAllSuppliersReplied();
+                }
             }
         }
+    }
+
+    private void startNextPlanningTask() {
+        if (pendingUserMessages.isEmpty()) {
+            return;
+        }
+
+        ACLMessage userMsg = pendingUserMessages.removeFirst();
+        TravelRequest req;
+        try {
+            req = JsonCodec.fromJson(userMsg.getContent(), TravelRequest.class);
+        } catch (JsonParseException e) {
+            send(Messages.replyWithReason(userMsg, ACLMessage.NOT_UNDERSTOOD, "invalid-travel-request: " + e.getMessage()));
+            startNextPlanningTask();
+            return;
+        }
+
+        this.activeUserMessage = userMsg;
+        this.activeRequest = req;
+        collectedTransports.clear();
+        collectedAccommodations.clear();
+
+        List<AID> transportAgents = DfServiceHelper.findAgents(this, DfServiceHelper.SERVICE_TRANSPORT);
+        List<AID> accommodationAgents = DfServiceHelper.findAgents(this, DfServiceHelper.SERVICE_ACCOMMODATION);
+        pendingSupplierReplies = transportAgents.size() + accommodationAgents.size();
+
+        log.info(getLocalName() + " [" + req.getRequestId() + "] discovered "
+                + transportAgents.size() + " transport & " + accommodationAgents.size()
+                + " accommodation agents via DF");
+
+        if (pendingSupplierReplies == 0) {
+            send(Messages.replyWithReason(activeUserMessage, ACLMessage.FAILURE, "no-supplier-agents-in-df"));
+            finishCurrentTask();
+            return;
+        }
+
+        OfferSearchQuery query = OfferSearchQuery.builder()
+                .requestId(req.getRequestId())
+                .origin(req.getOrigin())
+                .destination(req.getDestination())
+                .nights(req.getNights())
+                .maxTransportEur(req.getMaxTransportEur())
+                .maxTransportDurationMin(req.getMaxTransportDurationMin())
+                .preferredMode(req.getPreferredMode())
+                .maxHotelPerNightEur(req.getMaxHotelPerNightEur())
+                .minHotelRating(req.getMinHotelRating())
+                .maxCenterDistanceKm(req.getMaxCenterDistanceKm())
+                .build();
+
+        if (!transportAgents.isEmpty()) {
+            send(Messages.create(
+                    ACLMessage.REQUEST,
+                    FIPANames.InteractionProtocol.FIPA_REQUEST,
+                    DfServiceHelper.CONV_SEARCH_TRANSPORT + "-" + req.getRequestId(),
+                    query,
+                    transportAgents.toArray(new AID[0])
+            ));
+        }
+
+        if (!accommodationAgents.isEmpty()) {
+            send(Messages.create(
+                    ACLMessage.REQUEST,
+                    FIPANames.InteractionProtocol.FIPA_REQUEST,
+                    DfServiceHelper.CONV_SEARCH_ACCOMMODATION + "-" + req.getRequestId(),
+                    query,
+                    accommodationAgents.toArray(new AID[0])
+            ));
+        }
+    }
+
+    private void onAllSuppliersReplied() {
+        TravelRequest req = this.activeRequest;
+
+        log.info(getLocalName() + " [" + req.getRequestId() + "] collected "
+                + collectedTransports.size() + " transports and "
+                + collectedAccommodations.size() + " accommodations.");
+
+        if (collectedTransports.isEmpty() || collectedAccommodations.isEmpty()) {
+            send(Messages.replyWithReason(activeUserMessage, ACLMessage.REFUSE, "no-feasible-combinations"));
+            finishCurrentTask();
+            return;
+        }
+
+        List<TravelPlan> plans = new ArrayList<>();
+        int idx = 1;
+        for (TransportOption t : collectedTransports) {
+            for (Accommodation a : collectedAccommodations) {
+                double accCost = a.getNightlyPriceEur() * req.getNights();
+                double totalCost = t.getPriceEur() + accCost;
+                double prefScore = ((a.getRating() / 10.0) + (t.getComfortScore() / 5.0)) / 2.0;
+
+                plans.add(TravelPlan.builder()
+                        .planId(req.getRequestId() + "-P" + idx++)
+                        .requestId(req.getRequestId())
+                        .origin(req.getOrigin())
+                        .destination(req.getDestination())
+                        .nights(req.getNights())
+                        .transport(t)
+                        .accommodation(a)
+                        .transportCostEur(t.getPriceEur())
+                        .accommodationCostEur(accCost)
+                        .listCost(totalCost)
+                        .negotiatedCost(totalCost)
+                        .durationMin(t.getDurationMin())
+                        .preferenceScore(prefScore)
+                        .negotiationEligible(req.isNegotiationEnabled() && a.isNegotiationEnabled())
+                        .build());
+            }
+        }
+
+        List<AID> recommenders = DfServiceHelper.findAgents(this, DfServiceHelper.SERVICE_RECOMMENDATION);
+        if (recommenders.isEmpty()) {
+            send(Messages.replyWithReason(activeUserMessage, ACLMessage.FAILURE, "no-recommendation-service-in-df"));
+            finishCurrentTask();
+            return;
+        }
+
+        AID recommender = recommenders.getFirst();
+        RankRequest rankRequest = RankRequest.builder()
+                .request(req)
+                .plans(plans)
+                .build();
+
+        send(Messages.create(
+                ACLMessage.REQUEST,
+                FIPANames.InteractionProtocol.FIPA_REQUEST,
+                DfServiceHelper.CONV_RANK_PLANS + "-" + req.getRequestId(),
+                rankRequest,
+                recommender
+        ));
+        log.info(getLocalName() + " [" + req.getRequestId() + "] joined " + plans.size()
+                + " candidate plans and sent REQUEST to " + recommender.getLocalName());
+    }
+
+    private void finishCurrentTask() {
+        this.activeUserMessage = null;
+        this.activeRequest = null;
+        this.pendingSupplierReplies = 0;
+        startNextPlanningTask();
     }
 }
